@@ -65,7 +65,7 @@ def fetch_tab_csv(sheet_name: str, csv_dir: Optional[str] = None) -> List[List[s
             return list(csv.reader(f))
 
     encoded = urllib.parse.quote(sheet_name, safe="")
-    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={encoded}"
+    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet={encoded}"
     req = urllib.request.Request(
         url,
         headers={
@@ -295,12 +295,17 @@ def parse_pattern_summary(rows: List[List[str]]) -> List[Dict[str, Any]]:
     for row in rows:
         if not row or not any(clean_str(c) for c in row):
             continue
-        c0 = row_get(row, 0)
-        if c0 == "종목" and row_get(row, 1).startswith("60일"):
+                c0 = row_get(row, 0)
+        if c0 == "종목코드" or c0.endswith("종목코드"):
+            break
+        if (c0 == "종목" or c0.endswith("종목")) and "60일" in row_get(row, 1):
             started = True
             continue
         if not started:
-            continue
+            if c0 in NAME_TO_ORDER or c0 == "합계":
+                started = True
+            else:
+                continue
         if c0 == "종목코드":
             break
         if c0 in NAME_TO_ORDER or c0 == "합계":
@@ -331,7 +336,7 @@ def parse_abcd(rows: List[List[str]]) -> Tuple[List[Dict[str, Any]], List[Dict[s
         c0 = row_get(row, 0)
         c2 = row_get(row, 2)
 
-        if c0 == "저점 기준":
+        if c0 == "저점 기준" or c0.endswith("저점 기준"):
             c3 = row_get(row, 3)
             if mode is None and c2 == "반등 기준" and c3 == "사이클 수":
                 mode = "summary"
