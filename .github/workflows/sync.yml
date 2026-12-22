@@ -1,0 +1,37 @@
+name: Sync Google Sheet to data.js
+
+on:
+  schedule:
+    # 매주 일요일 02:00 KST (토요일 17:00 UTC)
+    - cron: '0 17 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Sync Google Sheet data
+        run: python3 scripts/sync_sheet.py
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet data.js; then
+            echo "변경 사항 없음"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.js
+          git commit -m "chore: update data.js ($(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST'))"
+          git push
