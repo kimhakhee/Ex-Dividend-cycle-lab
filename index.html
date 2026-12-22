@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>배당락사이클연구소 — 배당락·반등 사이클 리서치 대시보드</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+  <style>
+    :root {
+      --bg-page: #f4f6f9;
+      --bg-card: #ffffff;
+      --border-soft: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --accent: #1e3a8a;
+      --accent-light: #eff6ff;
+      --kr-up: #dc2626;
+      --kr-down: #2563eb;
+    }
+    html, body {
+      font-family: "Pretendard", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: 1rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .stock-card-active {
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14), 0 4px 12px rgba(30, 58, 138, 0.08);
+      background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+    }
+    .cycle-chip {
+      transition: all 0.15s ease;
+    }
+    .cycle-chip.inactive {
+      opacity: 0.45;
+      background-color: #f8fafc !important;
+      color: #64748b !important;
+      border-color: #cbd5e1 !important;
+    }
+    .cycle-chip.inactive .chip-dot {
+      background-color: #94a3b8 !important;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="activity" class="w-5 h-5 text-blue-300"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">배당락사이클연구소</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-800 border border-blue-200">연구 DB 연동</span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-500 truncate" id="headerSubtitle">시트 기준 데이터 불러오는 중…</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-xs text-slate-600 tabular-nums">
+          <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-500"></i>
+          <span id="asOfBadge">기준일 2026-12-21</span>
+        </div>
+        <button id="openSourceModalBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition">
+          <i data-lucide="database" class="w-3.5 h-3.5"></i>
+          <span>출처·시트</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 4 Stock Overview Cards -->
+    <section>
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="layers" class="w-4 h-4 text-slate-500 shrink-0"></i>
+          추적 종목 현황
+        </h2>
+        <span class="text-[11px] sm:text-xs text-slate-500 tabular-nums whitespace-nowrap shrink-0" id="summaryDateLabel">2026-12-21 종가 기준</span>
+      </div>
+      <div id="stockCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- Main Interactive Chart Section -->
+    <section class="card p-4 sm:p-6">
+      <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-lg sm:text-xl font-bold text-slate-900" id="chartStockTitle">삼성화재 (000810)</h2>
+            <span id="chartModeBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">배당락 기준 사이클 (D-0)</span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 mt-1" id="chartSubtitle">
+            각 연도 배당락일(D-0) 종가를 0% 기준으로 정렬하여 거래일별 가격 흐름을 비교합니다.
+          </p>
+        </div>
+
+        <!-- View Mode Toggle -->
+        <div class="flex items-center w-full lg:w-auto">
+          <div class="flex w-full sm:w-auto p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1" role="group" aria-label="차트 보기 모드">
+            <button type="button" data-view-mode="return" class="view-mode-btn flex-1 sm:flex-none whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition bg-white text-slate-900 shadow-sm text-center">
+              D-0 대비 수익률 (%)
+            </button>
+            <button type="button" data-view-mode="price" class="view-mode-btn flex-1 sm:flex-none whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition text-slate-600 hover:text-slate-900 text-center">
+              사이클 종가 (원)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls Row -->
+      <div id="cycleControlsBar" class="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100">
+        <!-- Year / Cycle Toggles -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-medium text-slate-500 mr-1 whitespace-nowrap shrink-0">배당락 연도:</span>
+          <div id="cycleChipsContainer" class="flex flex-wrap items-center gap-1.5"></div>
+          <button id="toggleAllCyclesBtn" type="button" class="ml-0.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition whitespace-nowrap shrink-0">
+            전체 해제
+          </button>
+        </div>
+
+        <!-- Fixed D-day Window -->
+        <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border border-blue-600 bg-blue-50 text-blue-700 whitespace-nowrap tabular-nums">구간: D-10~+240</span>
+        </div>
+      </div>
+
+      <!-- Chart Container -->
+      <div class="relative h-80 sm:h-96 mt-4">
+        <canvas id="mainCycleChart"></canvas>
+      </div>
+
+      <!-- Selected Stock Quick Stats Strip -->
+      <div id="selectedStockStats" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-slate-100">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- Dividend History & Calculated Cycle Table for Selected Stock -->
+    <section class="card p-4 sm:p-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="calendar-days" class="w-4 h-4 text-blue-700"></i>
+            <span id="divTableTitle">삼성화재 배당이력 및 사이클 실측 요약</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">
+            시트 <code class="px-1 py-0.5 bg-slate-100 rounded text-[11px]">배당이력</code> 탭의 배당락일과 <code class="px-1 py-0.5 bg-slate-100 rounded text-[11px]">일별주가</code> 종가를 실시간 대조해 계산한 값입니다. (검증 완료 · 공식 IR·공시 미러 대조)
+          </p>
+        </div>
+        <span id="divCountBadge" class="inline-flex items-center self-start sm:self-auto px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-medium text-slate-700 tabular-nums">6건</span>
+      </div>
+
+      <div class="overflow-x-auto -mx-4 sm:mx-0">
+        <table class="min-w-full text-xs sm:text-[13px] border-collapse">
+          <thead>
+            <tr class="bg-slate-50 text-slate-600 border-y border-slate-200">
+              <th class="text-left font-semibold px-3 sm:px-4 py-2.5 whitespace-nowrap">구분</th>
+              <th class="text-left font-semibold px-3 py-2.5 whitespace-nowrap">배당기준일</th>
+              <th class="text-left font-semibold px-3 py-2.5 whitespace-nowrap">배당락일 (D-0)</th>
+              <th class="text-right font-semibold px-3 py-2.5 whitespace-nowrap">주당 배당금</th>
+              <th class="text-right font-semibold px-3 py-2.5 whitespace-nowrap">D-0 종가</th>
+              <th class="text-right font-semibold px-3 py-2.5 whitespace-nowrap">D+60 내 최저*</th>
+              <th class="text-right font-semibold px-3 py-2.5 whitespace-nowrap">D+240 내 최고*</th>
+              <th class="text-left font-semibold px-3 py-2.5 whitespace-nowrap">확보 거래일</th>
+              <th class="text-left font-semibold px-3 py-2.5 whitespace-nowrap">확정 상태</th>
+            </tr>
+          </thead>
+          <tbody id="dividendTableBody" class="divide-y divide-slate-100 tabular-nums">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+      <p class="text-[11px] text-slate-400 mt-2.5">
+        * D+60 내 최저 / D+240 내 최고 수익률은 배당락 당일(D-0) 종가 대비 해당 거래일 구간 내 일별 종가 기준이며, 수수료·세금·배당수익은 제외되었습니다.
+      </p>
+    </section>
+
+    <!-- Two-Column Grid: Research Principles + Strategy A~D Comparison -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Research & Operating Principles -->
+      <section class="card p-4 sm:p-6 lg:col-span-5 flex flex-col">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-700"></i>
+            연구 원칙 · 운영 기준
+          </h2>
+          <span class="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">연구현황 탭</span>
+        </div>
+
+        <div id="principlesList" class="space-y-2.5 flex-1">
+          <!-- Populated by JS -->
+        </div>
+
+        <div class="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 space-y-1">
+          <div class="font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-500"></i>
+            현재 사이클 기준가 안내
+          </div>
+          <p>다가오는 배당락일과 이후 저점이 확정되기 전까지 <strong class="font-semibold">일중 최저가 · 최저 종가 · +3% 기준가</strong>는 <span class="text-amber-700 font-semibold">자료 대기</span> 상태로 유지됩니다.</p>
+        </div>
+      </section>
+
+      <!-- Strategy A~D Comparison -->
+      <section class="card p-4 sm:p-6 lg:col-span-7">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-700"></i>
+              반등 전략 A~D 비교 (잠정)
+            </h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              2020~2025년 17개 완결 사이클(4종목) 기준 · 시트 <code class="px-1 py-0.5 bg-slate-100 rounded">반등전략_ABCD</code> 탭 원본
+            </p>
+          </div>
+          <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 self-start">
+            <button type="button" data-low-basis="일중 저가" class="low-basis-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm transition">일중 저가</button>
+            <button type="button" data-low-basis="최저 종가" class="low-basis-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 transition">최저 종가</button>
+          </div>
+        </div>
+
+        <div class="relative h-56 mb-4">
+          <canvas id="strategyChart"></canvas>
+        </div>
+
+        <div class="overflow-x-auto -mx-4 sm:mx-0">
+          <table class="min-w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 border-y border-slate-200">
+                <th class="text-left font-semibold px-3 py-2">전략</th>
+                <th class="text-right font-semibold px-2 py-2">반등 기준</th>
+                <th class="text-right font-semibold px-2 py-2">진입/전체</th>
+                <th class="text-right font-semibold px-2 py-2">30% 도달</th>
+                <th class="text-right font-semibold px-2 py-2">평균 수익률</th>
+                <th class="text-right font-semibold px-2 py-2">신호 중앙값</th>
+                <th class="text-right font-semibold px-2 py-2">평균 추가하락</th>
+              </tr>
+            </thead>
+            <tbody id="strategyTableBody" class="divide-y divide-slate-100 tabular-nums">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2">
+          * 세금·수수료·배당·슬리피지 제외, 2차 매도 미적용. 실제 체결 및 확정 투자 성과가 아닙니다. 과거 배당락일은 공식 IR·공시 미러 대조 완료 상태입니다.
+        </p>
+      </section>
+    </div>
+
+    <!-- Footer -->
+    <footer class="pt-4 pb-8 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-200">
+      <div>
+        <span class="font-semibold text-slate-700">배당락사이클연구소</span> · 원자료: 금융위원회 주식시세 V2 API (공공데이터포털) 및 사용자 Google Sheets 연구 데이터베이스
+      </div>
+      <div class="flex items-center gap-3 tabular-nums">
+        <a href="https://www.data.go.kr/data/15094808/openapi.do" target="_blank" rel="noopener noreferrer" class="hover:text-blue-700 underline underline-offset-2">공공데이터포털 API</a>
+        <a href="https://docs.google.com/spreadsheets/d/17n6Je1q_XR_PfhKAs_CaawG0Rwmvt3UfMpACo__bOY0/edit" target="_blank" rel="noopener noreferrer" class="hover:text-blue-700 underline underline-offset-2">원본 시트 열기</a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Source & Sheet Structure Modal -->
+  <div id="sourceModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 sm:p-6">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="database" class="w-4 h-4 text-blue-700"></i>
+          데이터 출처 및 시트 구조 안내
+        </h3>
+        <button id="closeSourceModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="닫기">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="sourceModalContent" class="py-4 space-y-4 text-xs sm:text-sm text-slate-700">
+        <!-- Populated by JS -->
+      </div>
+      <div class="pt-3 border-t border-slate-100 flex justify-end">
+        <button id="closeSourceModalFooterBtn" type="button" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./data.js"></script>
+  <script>
+    // Loaded dynamically from ./data.js (auto-updated weekly by GitHub Actions)
+    const DB_DATA = window.DB_DATA;
+
+    // Color palette for multi-year cycle comparison
+    const YEAR_COLORS = [
+      '#2563eb', // blue
+      '#059669', // emerald
+      '#d97706', // amber
+      '#7c3aed', // violet
+      '#dc2626', // red
+      '#0891b2', // cyan
+      '#db2777', // pink
+      '#4f46e5', // indigo
+    ];
+
+    const state = {
+      selectedCode: '000810',
+      viewMode: 'return', // 'return' | 'price'
+      dMin: -10,
+      dMax: 240,
+      lowBasis: '일중 저가',
+      activeCycles: new Set(),
+      mainChart: null,
+      strategyChart: null,
+    };
+
+    const fmtNum = (n) => (n === null || n === undefined || Number.isNaN(n)) ? '-' : Number(n).toLocaleString('ko-KR');
+    const fmtPct = (n, digits = 2) => {
+      if (n === null || n === undefined || Number.isNaN(n)) return '-';
+      const sign = n > 0 ? '+' : '';
+      return `${sign}${Number(n).toFixed(digits)}%`;
+    };
+    const krColorClass = (n) => n > 0 ? 'text-red-600' : (n < 0 ? 'text-blue-600' : 'text-slate-600');
+
+    function getStockDividends(code) {
+      return DB_DATA.dividends
+        .filter(d => d.code === code && d.exDivDate)
+        .sort((a, b) => a.exDivDate.localeCompare(b.exDivDate));
+    }
+
+    function getCycleKey(div) {
+      return `${div.exDivDate}|${div.type}`;
+    }
+
+    function getCycleLabel(div) {
+      const y = div.exDivDate.slice(0, 4);
+      const md = div.exDivDate.slice(5);
+      const shortType = div.type.replace('배당', '');
+      return `${y} (${md} ${shortType})`;
+    }
+
+    // Build D-day aligned series purely from DB_DATA.prices & exDivDate
+    function buildCycleSeries(code, exDivDate, dMin, dMax) {
+      const arr = DB_DATA.prices[code] || [];
+      if (!arr.length) return null;
+      const idx = arr.findIndex(row => row[0] >= exDivDate);
+      if (idx === -1) return null;
+      const baseRow = arr[idx];
+      const baseClose = baseRow[4];
+      if (!baseClose) return null;
+
+      const points = {};
+      for (let d = dMin; d <= dMax; d++) {
+        const ti = idx + d;
+        if (ti >= 0 && ti < arr.length) {
+          const r = arr[ti];
+          points[d] = {
+            date: r[0],
+            open: r[1],
+            high: r[2],
+            low: r[3],
+            close: r[4],
+            vol: r[5],
+            chgPct: r[6],
+            retPct: ((r[4] - baseClose) / baseClose) * 100,
+          };
+        }
+      }
+      return {
+        exDivActualDate: baseRow[0],
+        baseClose,
+        points,
+        forwardDays: arr.length - 1 - idx,
+      };
+    }
+
+    function calcCycleWindowStats(code, exDivDate) {
+      const arr = DB_DATA.prices[code] || [];
+      const idx = arr.findIndex(row => row[0] >= exDivDate);
+      if (idx === -1) return null;
+      const baseClose = arr[idx][4];
+      const forwardDays = arr.length - 1 - idx;
+
+      let min60 = null;
+      let max240 = null;
+      const end60 = Math.min(arr.length - 1, idx + 60);
+      const end240 = Math.min(arr.length - 1, idx + 240);
+
+      for (let i = idx; i <= end60; i++) {
+        const ret = ((arr[i][4] - baseClose) / baseClose) * 100;
+        if (min60 === null || ret < min60) min60 = ret;
+      }
+      for (let i = idx + 1; i <= end240; i++) {
+        const ret = ((arr[i][4] - baseClose) / baseClose) * 100;
+        if (max240 === null || ret > max240) max240 = ret;
+      }
+      return { baseClose, forwardDays, min60, max240 };
+    }
+
+    function initActiveCyclesForStock(code) {
+      state.activeCycles.clear();
+      const divs = getStockDividends(code);
+      divs.forEach(d => state.activeCycles.add(getCycleKey(d)));
+    }
+
+    function selectStock(code) {
+      state.selectedCode = code;
+      initActiveCyclesForStock(code);
+      renderAll();
+    }
+
+    function renderHeader() {
+      const m = DB_DATA.meta;
+      document.getElementById('headerSubtitle').textContent =
+        `${m.priceDateRange} · 종목당 ${fmtNum(m.tradingDaysPerStock)}거래일 · ${m.sourceName}`;
+      document.getElementById('asOfBadge').textContent =
+        `기준일 ${m.latestTradingDate} (${m.checkedAt})`;
+      document.getElementById('summaryDateLabel').textContent =
+        `${m.latestTradingDate} 종가 기준`;
+    }
+
+    function renderStockCards() {
+      const grid = document.getElementById('stockCardsGrid');
+      grid.innerHTML = DB_DATA.statusRows.map(row => {
+        const pArr = DB_DATA.prices[row.code] || [];
+        const last = pArr[pArr.length - 1];
+        const prevChg = last ? last[6] : 0;
+        const isActive = row.code === state.selectedCode;
+        const divs = getStockDividends(row.code);
+        return `
+          <button type="button" data-code="${row.code}"
+            class="stock-card-btn card p-4 text-left transition hover:border-blue-300 ${isActive ? 'stock-card-active' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-slate-900 text-[15px]">${row.name}</span>
+                  <span class="text-[11px] font-medium text-slate-400 tabular-nums">${row.code}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">${row.asOfDate} 종가</div>
+              </div>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                ${row.status}
+              </span>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between gap-2 tabular-nums">
+              <span class="text-xl font-bold tracking-tight text-slate-900">${fmtNum(row.close)}<span class="text-xs font-medium text-slate-500 ml-0.5">원</span></span>
+              <span class="text-xs font-semibold ${krColorClass(prevChg)}">${fmtPct(prevChg, 2)}</span>
+            </div>
+            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+              <span>주가 ${fmtNum(pArr.length)}일</span>
+              <span>배당이력 ${divs.length}건</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.stock-card-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectStock(btn.dataset.code));
+      });
+    }
+
+    function renderChartControls() {
+      document.querySelectorAll('.view-mode-btn').forEach(btn => {
+        const active = btn.dataset.viewMode === state.viewMode;
+        btn.className = active
+          ? 'view-mode-btn flex-1 sm:flex-none whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition bg-white text-slate-900 shadow-sm text-center'
+          : 'view-mode-btn flex-1 sm:flex-none whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition text-slate-600 hover:text-slate-900 text-center';
+      });
+
+      const isRet = state.viewMode === 'return';
+      document.getElementById('chartModeBadge').textContent = isRet
+        ? '배당락 기준 수익률 사이클 (D-0 = 0%)'
+        : '배당락 기준 종가 사이클 (원)';
+      document.getElementById('chartSubtitle').textContent = isRet
+        ? '각 연도 배당락일(D-0) 종가를 0%로 정규화하여 거래일(D-day)별 회복·변동 흐름을 한눈에 비교합니다.'
+        : '각 연도 배당락일(D-0)을 기준으로 정렬한 실제 종가(원) 추이입니다.';
+
+      const divs = getStockDividends(state.selectedCode);
+      const container = document.getElementById('cycleChipsContainer');
+      container.innerHTML = divs.map((div, i) => {
+        const key = getCycleKey(div);
+        const color = YEAR_COLORS[i % YEAR_COLORS.length];
+        const isOn = state.activeCycles.has(key);
+        return `
+          <button type="button" data-cycle-key="${key}"
+            class="cycle-chip ${isOn ? '' : 'inactive'} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-white text-slate-800 hover:shadow-xs whitespace-nowrap"
+            style="border-color: ${color}66;">
+            <span class="chip-dot w-2 h-2 rounded-full shrink-0" style="background-color: ${color};"></span>
+            ${getCycleLabel(div)}
+          </button>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.cycle-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.cycleKey;
+          if (state.activeCycles.has(k)) {
+            state.activeCycles.delete(k);
+          } else {
+            state.activeCycles.add(k);
+          }
+          renderChartControls();
+          renderMainChart();
+        });
+      });
+
+      const allOn = divs.length > 0 && divs.every(d => state.activeCycles.has(getCycleKey(d)));
+      document.getElementById('toggleAllCyclesBtn').textContent = allOn ? '전체 해제' : '전체 선택';
+    }
+
+    // Custom Chart.js vertical line plugin for D-0
+    const dZeroLinePlugin = {
+      id: 'dZeroLine',
+      afterDatasetsDraw(chart, args, opts) {
+        if (!opts || !opts.show) return;
+        const { ctx, chartArea, scales } = chart;
+        const xScale = scales.x;
+        const zeroIdx = chart.data.labels.indexOf('D-0');
+        if (zeroIdx === -1) return;
+        const x = xScale.getPixelForValue(zeroIdx);
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.moveTo(x, chartArea.top);
+        ctx.lineTo(x, chartArea.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#b91c1c';
+        ctx.font = '600 10px Pretendard, Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('배당락 (D-0)', x, chartArea.top + 12);
+        ctx.restore();
+      }
+    };
+
+    function renderMainChart() {
+      const ctx = document.getElementById('mainCycleChart').getContext('2d');
+      const statusRow = DB_DATA.statusRows.find(s => s.code === state.selectedCode);
+      document.getElementById('chartStockTitle').textContent = `${statusRow.name} (${statusRow.code})`;
+
+      if (state.mainChart) {
+        state.mainChart.destroy();
+        state.mainChart = null;
+      }
+
+      const divs = getStockDividends(state.selectedCode);
+
+      // D-day cycle mode ('return' or 'price')
+      const isReturn = state.viewMode === 'return';
+      const labels = [];
+      for (let d = state.dMin; d <= state.dMax; d++) {
+        labels.push(d === 0 ? 'D-0' : (d > 0 ? `D+${d}` : `D${d}`));
+      }
+
+      const datasets = [];
+      divs.forEach((div, idx) => {
+        const key = getCycleKey(div);
+        if (!state.activeCycles.has(key)) return;
+        const series = buildCycleSeries(state.selectedCode, div.exDivDate, state.dMin, state.dMax);
+        if (!series) return;
+        const color = YEAR_COLORS[idx % YEAR_COLORS.length];
+        const data = [];
+        const metaPoints = [];
+        for (let d = state.dMin; d <= state.dMax; d++) {
+          const pt = series.points[d];
+          if (pt) {
+            data.push(isReturn ? Number(pt.retPct.toFixed(2)) : pt.close);
+            metaPoints.push(pt);
+          } else {
+            data.push(null);
+            metaPoints.push(null);
+          }
+        }
+        datasets.push({
+          label: getCycleLabel(div),
+          data,
+          metaPoints,
+          borderColor: color,
+          backgroundColor: color,
+          borderWidth: 2,
+          tension: 0.12,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          spanGaps: false,
+        });
+      });
+
+      state.mainChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        plugins: [dZeroLinePlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            dZeroLine: { show: true },
+            legend: {
+              position: 'bottom',
+              labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, font: { size: 11 }, color: '#334155' }
+            },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              padding: 10,
+              callbacks: {
+                title: (items) => items.length ? `거래일 기준 ${items[0].label}` : '',
+                label: (item) => {
+                  const pt = item.dataset.metaPoints[item.dataIndex];
+                  if (!pt) return null;
+                  if (isReturn) {
+                    return `${item.dataset.label}: ${fmtPct(pt.retPct, 2)} (${fmtNum(pt.close)}원 · ${pt.date})`;
+                  }
+                  return `${item.dataset.label}: ${fmtNum(pt.close)}원 (${fmtPct(pt.retPct, 2)} · ${pt.date})`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { maxTicksLimit: 11, color: '#64748b', font: { size: 11 } }
+            },
+            y: {
+              grid: {
+                color: (c) => (isReturn && c.tick && c.tick.value === 0) ? '#94a3b8' : '#f1f5f9',
+                lineWidth: (c) => (isReturn && c.tick && c.tick.value === 0) ? 1.4 : 1,
+              },
+              ticks: {
+                color: '#64748b',
+                font: { size: 11 },
+                callback: (v) => isReturn ? `${v > 0 ? '+' : ''}${v}%` : `${fmtNum(v)}원`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function renderSelectedStats() {
+      const code = state.selectedCode;
+      const pArr = DB_DATA.prices[code] || [];
+      const last = pArr[pArr.length - 1];
+      const divs = getStockDividends(code);
+      const lastDiv = divs[divs.length - 1];
+      const pat = DB_DATA.patternSummary.find(p => p.name === (DB_DATA.statusRows.find(s => s.code === code)?.name));
+
+      // 52-week-ish (~238 days in 2026) high/low from real 2026 data
+      const rows2026 = pArr.filter(r => r[0].startsWith('2026'));
+      const high26 = rows2026.length ? Math.max(...rows2026.map(r => r[2])) : 0;
+      const low26 = rows2026.length ? Math.min(...rows2026.map(r => r[3])) : 0;
+
+      document.getElementById('selectedStockStats').innerHTML = `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[11px] text-slate-500">2026년 고가 / 저가</div>
+          <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
+            <span class="text-red-600">${fmtNum(high26)}</span> / <span class="text-blue-600">${fmtNum(low26)}</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">2026년 ${rows2026.length}거래일 기준</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[11px] text-slate-500">최근 배당이력 (검증 완료)</div>
+          <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
+            ${lastDiv ? `${fmtNum(lastDiv.dps)}원 (${lastDiv.type})` : '-'}
+          </div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">배당락일 ${lastDiv ? lastDiv.exDivDate : '-'}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[10px] sm:text-[11px] text-slate-500 whitespace-nowrap tracking-tight">일중 +3% 신호 중앙값</div>
+          <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
+            ${pat ? `배당락 후 ${pat.medianIntradayDay}거래일` : '-'}
+          </div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">2020~2025년 ${pat ? pat.cases60 : 0}건 잠정</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[11px] text-slate-500">완결 사이클 +30% 도달 (일중)</div>
+          <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
+            ${pat ? `${pat.intraday30High} / ${pat.completedCases}회` : '-'}
+          </div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">최근 거래량 ${last ? fmtNum(last[5]) : '-'}주</div>
+        </div>
+      `;
+    }
+
+    function renderDividendTable() {
+      const code = state.selectedCode;
+      const statusRow = DB_DATA.statusRows.find(s => s.code === code);
+      const divs = getStockDividends(code).slice().reverse();
+      document.getElementById('divTableTitle').textContent = `${statusRow.name} 배당이력 및 사이클 실측 요약`;
+      document.getElementById('divCountBadge').textContent = `총 ${divs.length}건`;
+
+      const tbody = document.getElementById('dividendTableBody');
+      tbody.innerHTML = divs.map(d => {
+        const ws = calcCycleWindowStats(code, d.exDivDate);
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="px-3 sm:px-4 py-2.5 whitespace-nowrap">
+              <span class="inline-flex px-2 py-0.5 rounded text-[11px] font-medium ${d.type === '분기배당' ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'}">${d.type}</span>
+            </td>
+            <td class="px-3 py-2.5 text-slate-600 whitespace-nowrap">${d.recordDate || '-'}</td>
+            <td class="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${d.exDivDate}</td>
+            <td class="px-3 py-2.5 text-right font-medium text-slate-900 whitespace-nowrap">${fmtNum(d.dps)}원</td>
+            <td class="px-3 py-2.5 text-right text-slate-700 whitespace-nowrap">${ws ? fmtNum(ws.baseClose) + '원' : '-'}</td>
+            <td class="px-3 py-2.5 text-right font-medium ${ws ? krColorClass(ws.min60) : ''} whitespace-nowrap">${ws ? fmtPct(ws.min60, 1) : '-'}</td>
+            <td class="px-3 py-2.5 text-right font-medium ${ws && ws.max240 !== null ? krColorClass(ws.max240) : ''} whitespace-nowrap">${ws && ws.max240 !== null ? fmtPct(ws.max240, 1) : '-'}</td>
+            <td class="px-3 py-2.5 text-slate-600 whitespace-nowrap">${ws ? `D+${ws.forwardDays}` : '-'}</td>
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200">${d.confirmStatus}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderPrinciples() {
+      const container = document.getElementById('principlesList');
+      container.innerHTML = DB_DATA.principles.map(p => {
+        const isPending = p.value === '미확정';
+        return `
+          <div class="p-3 rounded-xl border border-slate-200/80 bg-white flex flex-col gap-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-800">${p.item}</span>
+              <span class="px-2 py-0.5 rounded-md text-xs font-bold tabular-nums ${isPending ? 'bg-slate-100 text-slate-600' : 'bg-blue-50 text-blue-800'}">${p.value}</span>
+            </div>
+            <p class="text-[11px] text-slate-500">${p.rule}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStrategySection() {
+      document.querySelectorAll('.low-basis-btn').forEach(btn => {
+        const active = btn.dataset.lowBasis === state.lowBasis;
+        btn.className = active
+          ? 'low-basis-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm transition'
+          : 'low-basis-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 transition';
+      });
+
+      const rows = DB_DATA.abcdSummary.filter(r => r.lowBasis === state.lowBasis);
+      const tbody = document.getElementById('strategyTableBody');
+      tbody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-slate-50/80">
+          <td class="px-3 py-2 font-bold text-slate-900">전략 ${r.strategy}</td>
+          <td class="px-2 py-2 text-right text-slate-700">+${r.reboundPct}%</td>
+          <td class="px-2 py-2 text-right text-slate-700">${r.entries}/${r.cycles}</td>
+          <td class="px-2 py-2 text-right text-slate-700">${r.hit30}회 (${r.hitRate}%)</td>
+          <td class="px-2 py-2 text-right font-semibold ${krColorClass(r.avgReturnAll)}">${fmtPct(r.avgReturnAll, 2)}</td>
+          <td class="px-2 py-2 text-right text-slate-600">${r.medianSignalDay}일</td>
+          <td class="px-2 py-2 text-right text-blue-600">${fmtPct(r.avgDrawdown, 2)}</td>
+        </tr>
+      `).join('');
+
+      const ctx = document.getElementById('strategyChart').getContext('2d');
+      if (state.strategyChart) {
+        state.strategyChart.destroy();
+      }
+      state.strategyChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: rows.map(r => `전략 ${r.strategy} (+${r.reboundPct}%)`),
+          datasets: [
+            {
+              label: '전체 평균 수익률 (%)',
+              data: rows.map(r => r.avgReturnAll),
+              backgroundColor: '#1e40af',
+              borderRadius: 6,
+            },
+            {
+              label: '30% 도달률 (%)',
+              data: rows.map(r => r.hitRate),
+              backgroundColor: '#60a5fa',
+              borderRadius: 6,
+            },
+            {
+              label: '평균 추가 하락 (%)',
+              data: rows.map(r => r.avgDrawdown),
+              backgroundColor: '#cbd5e1',
+              borderRadius: 6,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { boxWidth: 10, boxHeight: 10, font: { size: 11 }, color: '#475569' }
+            },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              callbacks: {
+                label: (item) => `${item.dataset.label}: ${fmtPct(item.raw, 2)}`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 11 }, color: '#334155' } },
+            y: {
+              grid: { color: '#f1f5f9' },
+              ticks: { font: { size: 11 }, color: '#64748b', callback: (v) => `${v}%` }
+            }
+          }
+        }
+      });
+    }
+
+    function renderSourceModal() {
+      const m = DB_DATA.meta;
+      document.getElementById('sourceModalContent').innerHTML = `
+        <div class="space-y-1.5">
+          <div class="font-semibold text-slate-900">1. 시세 원자료 출처</div>
+          <p class="text-slate-600">${m.sourceName} — <a href="${m.sourceUrl}" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline underline-offset-2">${m.sourceUrl}</a></p>
+          <p class="text-slate-500 text-xs">데이터 기준: <span class="font-medium text-slate-700">금융위원회 주식시세 V2 API 원시 시세</span></p>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-semibold text-slate-900">2. 연구 데이터베이스 시트</div>
+          <p class="text-slate-600">${m.title} (<a href="${m.sheetUrl}" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline underline-offset-2">Google Sheets 열기</a>)</p>
+          <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-100 tabular-nums">
+            <div><span class="text-slate-500">주가 범위:</span> <strong class="text-slate-800">${m.priceDateRange}</strong></div>
+            <div><span class="text-slate-500">총 주가 행:</span> <strong class="text-slate-800">${fmtNum(m.totalPriceRows)}행</strong></div>
+            <div><span class="text-slate-500">배당이력:</span> <strong class="text-emerald-700">${DB_DATA.dividends.length}건 (검증 완료)</strong></div>
+            <div><span class="text-slate-500">최신 확인:</span> <strong class="text-slate-800">${m.checkedAt}</strong></div>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-semibold text-slate-900">3. 배당이력 검증 출처 (공식 IR·공시 미러 대조)</div>
+          <ul class="space-y-1 text-xs text-slate-600 list-disc pl-4">
+            <li>삼성화재: <a href="https://www.samsungfire.com/v2/html/company/02/M_020_030_026.html" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">공식 IR 주주환원</a> · <a href="https://finance.koreacharts.com/stock/000810.html" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">koreacharts</a></li>
+            <li>삼성증권: <a href="https://www.awakeplus.co.kr/data/view/20260123800543" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">2025 결산 공시 미러</a> · <a href="https://koreadividend.kr/KR7016360000" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">DividendKing</a></li>
+            <li>삼성카드: <a href="https://www.samsungcard.com/company/ESG/Governance/UHPPCI0305M0.jsp" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">공식 IR 배당성향</a> · <a href="https://finance.koreacharts.com/stock/029780.html" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">koreacharts</a></li>
+            <li>기업은행: <a href="https://www.awakeplus.co.kr/data/view/20260306801203" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">2025 결산 공시 미러</a> · <a href="https://www.awakeplus.co.kr/data/view/20260713800760" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">2026 분기 공시 미러</a></li>
+          </ul>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-semibold text-slate-900">4. 시트 탭 구성 (${m.tabCount}개)</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${m.tabs.map(t => `<span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 text-slate-700 border border-slate-200">${t}</span>`).join('')}
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1">
+            * <code class="px-1 bg-slate-100 rounded">사이클분석</code>, <code class="px-1 bg-slate-100 rounded">매매기록</code>, <code class="px-1 bg-slate-100 rounded">전략검증</code> 탭은 현재 헤더만 존재하는 빈 테이블입니다. <code class="px-1 bg-slate-100 rounded">과거패턴분석</code>·<code class="px-1 bg-slate-100 rounded">반등전략_ABCD</code>는 2020~2025 구간 잠정 검증치입니다.
+          </p>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderStockCards();
+      renderChartControls();
+      renderMainChart();
+      renderSelectedStats();
+      renderDividendTable();
+      renderPrinciples();
+      renderStrategySection();
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('.view-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.viewMode = btn.dataset.viewMode;
+          renderChartControls();
+          renderMainChart();
+        });
+      });
+
+
+
+      document.getElementById('toggleAllCyclesBtn').addEventListener('click', () => {
+        const divs = getStockDividends(state.selectedCode);
+        const allOn = divs.length > 0 && divs.every(d => state.activeCycles.has(getCycleKey(d)));
+        if (allOn) {
+          state.activeCycles.clear();
+        } else {
+          divs.forEach(d => state.activeCycles.add(getCycleKey(d)));
+        }
+        renderChartControls();
+        renderMainChart();
+      });
+
+      document.querySelectorAll('.low-basis-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.lowBasis = btn.dataset.lowBasis;
+          renderStrategySection();
+        });
+      });
+
+      const modal = document.getElementById('sourceModal');
+      const openModal = () => modal.classList.remove('hidden');
+      const closeModal = () => modal.classList.add('hidden');
+      document.getElementById('openSourceModalBtn').addEventListener('click', openModal);
+      document.getElementById('closeSourceModalBtn').addEventListener('click', closeModal);
+      document.getElementById('closeSourceModalFooterBtn').addEventListener('click', closeModal);
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!DB_DATA) {
+        document.getElementById('headerSubtitle').textContent = 'data.js를 불러오지 못했습니다. 파일 경로를 확인해 주세요.';
+        return;
+      }
+      renderHeader();
+      renderSourceModal();
+      initActiveCyclesForStock(state.selectedCode);
+      bindEvents();
+      renderAll();
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    });
+  </script>
+</body>
+</html>
