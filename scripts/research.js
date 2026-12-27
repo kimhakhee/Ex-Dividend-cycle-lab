@@ -27,23 +27,21 @@
       const end=nextDate ? findLastBefore(arr,nextDate) : arr.length-1;
       const chartEnd=complete?next:end;
       const base={code,date,nextDate,events,start,complete,valid:start!==undefined,arr,chartStart:start===undefined?null:Math.max(0,start-PRE),chartEnd,tradeEnd:end};
-      if(start===undefined || end<start)return {...base,points:[],entry:null,low:null,trigger:null,exit:null,high:null,highestClose:null,highReturn:null,closeReturn:null,outcome:null};
+      if(start===undefined || end<start)return {...base,points:[],entry:null,low:null,exit:null,high:null,highestClose:null,highReturn:null,closeReturn:null,outcome:null};
       const points=arr.slice(base.chartStart,chartEnd+1).map((r,i)=>({day:base.chartStart+i-start,date:r[0],close:r[4],ret:pct(r[4],arr[start][4])}));
-      let low=arr[start][4], entry=null, exit=null, high=null, highestClose=null;
-      // D0 close establishes first known low. Each subsequent session uses the previous close's cumulative minimum.
+      // D0 closing price is the single assumed entry. D0 intraday high occurred before entry.
+      const entry={date,i:start,price:arr[start][4]};
+      let low=entry.price, exit=null, high=null, highestClose=entry.price;
       for(let i=start+1;i<=end;i++){
-        const r=arr[i], target=ceilTick(low*1.03,r[0]);
-        if(!entry && r[2]>=target)entry={date:r[0],i,price:Math.max(r[1],target),trigger:target};
-        if(entry){
-          high=Math.max(high??0,r[2]); highestClose=Math.max(highestClose??0,r[4]);
-          const sell=ceilTick(entry.price*1.3,r[0]);
-          if(!exit && r[2]>=sell)exit={date:r[0],price:Math.max(r[1],sell)};
-        }
+        const r=arr[i];
+        high=high===null?r[2]:Math.max(high,r[2]);
+        highestClose=Math.max(highestClose,r[4]);
+        const sell=ceilTick(entry.price*1.3,r[0]);
+        if(!exit && r[2]>=sell)exit={date:r[0],price:Math.max(r[1],sell)};
         low=Math.min(low,r[4]);
       }
-      const trigger=ceilTick(low*1.03,arr[end][0]);
-      const outcome=entry ? pct(exit?exit.price:arr[end][4],entry.price) : null;
-      return {...base,points,low,trigger,entry,exit,high,highestClose,highReturn:entry?pct(high,entry.price):null,closeReturn:entry?pct(highestClose,entry.price):null,outcome};
+      const outcome=pct(exit?exit.price:arr[end][4],entry.price);
+      return {...base,points,low,entry,exit,high,highestClose,highReturn:high===null?null:pct(high,entry.price),closeReturn:pct(highestClose,entry.price),outcome};
     });
   }
   const mean = xs=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null;

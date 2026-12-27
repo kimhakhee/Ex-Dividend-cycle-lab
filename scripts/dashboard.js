@@ -39,10 +39,10 @@ function drawLong(){if(!window.Chart){unavailable('longChart');return;}if(state.
  $('longInfo').textContent=rows.length?`${rows[0][0]} ~ ${rows.at(-1)[0]} · ${fmt(rows.length)}거래일 · 일별 종가`:'자료 없음';
  state.longChart=new Chart($('longChart'),{type:'line',data:{labels:rows.map(r=>r[0]),datasets:[{data:rows.map(r=>r[4]),borderColor:'#1e40af',borderWidth:1.5,pointRadius:0,pointHoverRadius:3,tension:0}]},options:{animation:false,responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>money(i.parsed.y)}}},scales:{x:{ticks:{maxTicksLimit:narrow()?5:7,maxRotation:0},grid:{display:false}},y:{ticks:{callback:money},grid:{color:'#e8eef5'}}}}});
 }
-function signals(){const c=all.get(state.code).filter(c=>c.valid).at(-1);if(!c){$('signalPeriod').textContent='확인된 배당락일 없음';$('signals').innerHTML=metric('최저 종가','—');return;}
+function signals(){const c=all.get(state.code).filter(c=>c.valid).at(-1);if(!c){$('signalPeriod').textContent='확인된 배당락일 없음';$('signals').innerHTML=metric('가정 매수가 (D0 종가)','—');return;}
  $('signalPeriod').textContent=`${c.date} ~ ${c.nextDate||latest()}${c.complete?' · 완결':c.nextDate?' · 다음 배당락일 예정/미확인':' · 최신 거래일까지'}`;
- const status=c.exit?'목표 도달':c.entry?'매수 가정':'매수 대기';
- $('signals').innerHTML=metric('배당락 후 최저 종가',money(c.low))+metric(c.entry?'가정 매수가':'매수 예약 기준 (+3%)',c.entry?money(c.entry.price):money(c.trigger))+metric('매도 목표 (+30%)',c.entry?money(R.ceilTick(c.entry.price*1.3,latest())):'—')+metric('연구 신호',status,c.exit?'up':'');
+ const status=c.exit?'목표 도달':c.entry?'관찰 중':'자료 대기';
+ $('signals').innerHTML=metric('가정 매수가 (D0 종가)',money(c.entry?.price))+metric('배당락 후 최저 종가',money(c.low))+metric('매도 목표 (+30%)',c.entry?money(R.ceilTick(c.entry.price*1.3,latest())):'—')+metric('연구 상태',status,c.exit?'up':'');
 }
 function table(){
  const items=visible();const stat=R.summarize(items);$('summaryScope').textContent=`${items[0]?.date?.slice(0,4)||'—'}년부터 · 완결 ${stat.completed}회 기준`;
@@ -50,7 +50,7 @@ function table(){
  // Both layouts use the identical result model. Mobile reveals full details on demand.
  const rows=items.slice().reverse().map(c=>({c,d:c.events[0],detail:c.events.map(e=>e.confirmStatus||'미확인').join(' / '),sumDps:c.events.every(e=>e.dps!=null)?c.events.reduce((sum,e)=>sum+e.dps,0):null,status:!c.valid?'원자료 대기':c.complete?'완결':c.nextDate&&c.nextDate<=latest()?'경계 원자료 미확인':'진행'}));
  const tx=o=>o?`${money(o.price)}<br><span class="small muted">${esc(o.date)}</span>`:'—';
- const max=(v,r)=>`${money(v)} <span class="cycle-rate ${color(r)}">(${signed(r)})</span>`;
+ const max=(v,r)=>v==null?'—':`${money(v)} <span class="cycle-rate ${color(r)}">(${signed(r)})</span>`;
  const outcome=c=>`${signed(c.outcome)}${!c.complete&&c.outcome!=null?' · 잠정':''}`;
  const tag=(c,status)=>`<span class="tag ${c.complete?'':'live'}">${status}</span>`;
  $('cyclesTable').innerHTML=rows.map(({c,d,detail,sumDps,status})=>`<tr><td><b>${esc(c.date)}</b></td><td>${esc(c.nextDate||'미정')} ${tag(c,status)}</td><td>${money(sumDps)}</td><td>${tx(c.entry)}</td><td>${max(c.high,c.highReturn)}</td><td>${max(c.highestClose,c.closeReturn)}</td><td>${tx(c.exit)}</td><td class="${color(c.outcome)}">${outcome(c)}</td><td title="${esc(d?.note)}">${esc(detail)}</td></tr>`).join('')||'<tr><td colspan="9">선택 기간의 배당 이력이 없습니다.</td></tr>';
