@@ -251,8 +251,8 @@
               <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-700"></i>
               반등 전략 A~D 비교 (잠정)
             </h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">
-              2020~2025년 17개 완결 사이클(4종목) 기준 · 시트 <code class="px-1 py-0.5 bg-slate-100 rounded">반등전략_ABCD</code> 탭 원본
+            <p id="strategyAnalysisScope" class="text-[11px] text-slate-500 mt-0.5">
+              누적 원자료로 다시 계산한 잠정 연구 결과 (체결 수익률이 아닙니다)
             </p>
           </div>
           <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 self-start">
@@ -327,18 +327,6 @@
   <script>
     // Loaded dynamically from ./data.js (auto-updated weekly by GitHub Actions)
     const DB_DATA = window.DB_DATA;
-
-    // Color palette for multi-year cycle comparison
-    const YEAR_COLORS = [
-      '#2563eb', // blue
-      '#059669', // emerald
-      '#d97706', // amber
-      '#7c3aed', // violet
-      '#dc2626', // red
-      '#0891b2', // cyan
-      '#db2777', // pink
-      '#4f46e5', // indigo
-    ];
 
     const state = {
       selectedCode: '000810',
@@ -782,6 +770,8 @@
     }
 
     function renderStrategySection() {
+      const scope = document.getElementById('strategyAnalysisScope');
+      if (scope) scope.textContent = `${DB_DATA.meta.analysisRange || '기간 확인 중'} ${DB_DATA.meta.completedCycles || 0}개 완결 사이클 기준 · 원자료 재계산(수수료·세금·배당 제외, 실제 체결 아님)`;
       document.querySelectorAll('.low-basis-btn').forEach(btn => {
         const active = btn.dataset.lowBasis === state.lowBasis;
         btn.className = active
