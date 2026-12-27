@@ -49,7 +49,7 @@ jobs:
           import re
           from pathlib import Path
           html=Path('index.html').read_text()
-          chunks=re.findall(r'<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)</script>', html,flags=re.I)
+          chunks=re.findall(r'<script(?![^>]*src=)[^>]*>(.*?)</script>', html,flags=re.I | re.S)
           if not chunks: raise SystemExit('No inline scripts found')
           for index,code in enumerate(chunks):
               Path(f'/tmp/dashboard-inline-{index}.js').write_text(code)
