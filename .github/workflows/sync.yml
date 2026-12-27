@@ -21,8 +21,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Capture last published data for preservation check
+        run: git show HEAD:data.js > /tmp/dividend_previous_data.js
+
       - name: Sync Google Sheet data
         run: python3 scripts/sync_sheet.py
+
+      - name: Validate historic prices and dividend records
+        run: python3 scripts/validate_history.py /tmp/dividend_previous_data.js data.js
+
+      - name: Validate research JavaScript syntax
+        run: node --check scripts/research.js
 
       - name: Commit and push if changed
         run: |
