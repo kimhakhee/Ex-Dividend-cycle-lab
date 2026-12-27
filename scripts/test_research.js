@@ -1,13 +1,55 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),R=require('./research.js');
 const ctx={window:{}};vm.runInNewContext(fs.readFileSync('data.js','utf8'),ctx);const db=ctx.window.DB_DATA;
 assert.deepEqual(Object.keys(db.prices).sort(),R.STOCKS.map(s=>s.code).sort());
-const before=JSON.stringify(db.prices);let completed=0;
-for(const s of R.STOCKS){const cycles=R.cyclesFor(db,s.code);for(const c of cycles){if(!c.valid)continue;assert.equal(c.points[0].day,-Math.min(20,c.start));assert.equal(c.points.find(p=>p.day===0).date,c.date);if(c.complete){assert.equal(c.points.at(-1).date,c.nextDate);assert.equal(c.chartEnd,c.tradeEnd+1);completed++;}else if(c.nextDate){assert(c.points.at(-1).date<c.nextDate);}assert.equal(c.entry.i,c.start);assert.equal(c.entry.date,c.date);assert.equal(c.entry.price,db.prices[s.code][c.start][4]);if(c.exit){assert(c.exit.date>c.date);assert(c.exit.date<c.nextDate||!c.nextDate);}}}
+assert.equal(R.BUY_DAYS,5);
+const before=JSON.stringify(db.prices);let completed=0,buys=0;
+const near=(a,b)=>assert(Math.abs(a-b)<1e-7, a+' != '+b);
+for(const s of R.STOCKS){
+  const cycles=R.cyclesFor(db,s.code);
+  for(const c of cycles){
+    if(!c.valid)continue;
+    assert.equal(c.points[0].day,-Math.min(20,c.start));
+    assert.equal(c.points.find(p=>p.day===0).date,c.date);
+    if(c.complete){assert.equal(c.points.at(-1).date,c.nextDate);assert.equal(c.chartEnd,c.tradeEnd+1);completed++;}
+    else if(c.nextDate){assert(c.points.at(-1).date<c.nextDate);}
+    assert(c.entry);
+    const rows=db.prices[s.code].slice(c.start,Math.min(c.tradeEnd+1,c.start+5));
+    assert.equal(c.entry.i,c.start);assert.equal(c.entry.date,c.date);assert.equal(c.entry.count,rows.length);
+    assert.equal(c.entry.endDate,rows.at(-1)[0]);assert.equal(c.entry.complete,rows.length===5);
+    near(c.entry.price,rows.length/rows.reduce((sum,r)=>sum+1/r[4],0));
+    near(c.entry.buys.reduce((sum,b)=>sum+b.allocation,0),rows.length/5);
+    if(c.entry.complete){buys++;assert.notEqual(c.outcome,null);}
+    else {assert.equal(c.exit,null);assert.equal(c.outcome,null);}
+    if(c.exit){assert(c.exit.date>c.entry.endDate);assert(c.exit.date<c.nextDate||!c.nextDate);}
+  }
+}
 assert(completed>0);assert.equal(JSON.stringify(db.prices),before);
-// Synthetic calendar: 20 trading observations precede D0, next ex date excluded from trade window.
-const rows=Array.from({length:26},(_,i)=>{const d=new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10);return [d,100,100,100,100,0,0];});rows[20]=[rows[20][0],100,140,95,100,0,0];rows[21]=[rows[21][0],101,102,90,90,0,0];rows[22]=[rows[22][0],95,99,94,96,0,0];rows[23]=[rows[23][0],100,110,99,105,0,0];rows[24]=[rows[24][0],100,110,99,105,0,0];rows[25]=[rows[25][0],200,220,200,210,0,0];const demo={prices:{'016360':rows},dividends:[{code:'016360',exDivDate:rows[20][0]},{code:'016360',exDivDate:rows[25][0]}]};const [c]=R.cyclesFor(demo,'016360');assert.equal(c.points[0].day,-20);assert.equal(c.points.at(-1).day,5);assert.equal(c.entry.date,rows[20][0]);assert.equal(c.entry.price,100);assert.equal(c.high,110);assert.equal(c.highestClose,105);assert.equal(c.low,90);assert.equal(c.exit,null);assert.equal(R.summarize([c]).hits,0);
-// Only post-entry sessions may reach the sell target. Gaps use the opening price.
-rows[22]=[rows[22][0],135,140,130,137,0,0];const [hit]=R.cyclesFor(demo,'016360');assert.equal(hit.exit.date,rows[22][0]);assert.equal(hit.exit.price,135);assert.equal(hit.high,140);assert.equal(R.summarize([hit]).hits,1);
-// D0-only cycle cannot sell or observe a post-entry high.
-const one={prices:{'016360':rows.slice(0,21)},dividends:[{code:'016360',exDivDate:rows[20][0]}]};const [firstDay]=R.cyclesFor(one,'016360');assert.equal(firstDay.entry.price,100);assert.equal(firstDay.exit,null);assert.equal(firstDay.high,null);assert.equal(firstDay.highReturn,null);assert.equal(firstDay.outcome,0);
-console.log('PASS',completed,'완결 사이클 / D-20 및 다음 배당락 경계 / 매매 중복 방지');
+// Synthetic D0..D+4: different closes, a spike during allocation, then a post-allocation day.
+// Next ex-day spike must not count as a prior-cycle sale.
+const rows=Array.from({length:27},(_,i)=>{const d=new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10);return [d,100,100,100,100,0,0];});
+rows[20]=[rows[20][0],100,140,95,100,0,0];
+rows[21]=[rows[21][0],101,102,90,90,0,0];
+rows[22]=[rows[22][0],95,150,94,96,0,0];
+rows[23]=[rows[23][0],100,110,99,105,0,0];
+rows[24]=[rows[24][0],100,150,99,105,0,0];
+rows[25]=[rows[25][0],100,110,99,105,0,0];
+rows[26]=[rows[26][0],200,220,200,210,0,0];
+const demo={prices:{'016360':rows},dividends:[{code:'016360',exDivDate:rows[20][0]},{code:'016360',exDivDate:rows[26][0]}]};
+const [c]=R.cyclesFor(demo,'016360');
+const expected=5/(1/100+1/90+1/96+1/105+1/105);
+assert.equal(c.points[0].day,-20);assert.equal(c.points.at(-1).day,6);
+assert.equal(c.entry.date,rows[20][0]);assert.equal(c.entry.endDate,rows[24][0]);assert.equal(c.entry.count,5);assert.equal(c.entry.complete,true);near(c.entry.price,expected);
+assert.equal(c.high,110);assert.equal(c.highestClose,105);assert.equal(c.low,90);assert.equal(c.exit,null);near(c.outcome,(105/expected-1)*100);assert.equal(R.summarize([c]).hits,0);
+// Sell from D+5 only. The opening gap overrides the rounded target.
+rows[25]=[rows[25][0],135,140,130,137,0,0];
+const [hit]=R.cyclesFor(demo,'016360');assert.equal(hit.exit.date,rows[25][0]);assert.equal(hit.exit.price,135);assert.equal(hit.high,140);assert.equal(R.summarize([hit]).hits,1);
+// Up to four purchases: partial average shown, but no sell, high, or strategy outcome.
+const partial={prices:{'016360':rows.slice(0,24)},dividends:[{code:'016360',exDivDate:rows[20][0]}]};
+const [p]=R.cyclesFor(partial,'016360');assert.equal(p.entry.count,4);assert.equal(p.entry.complete,false);near(p.entry.price,4/(1/100+1/90+1/96+1/105));assert.equal(p.exit,null);assert.equal(p.high,null);assert.equal(p.outcome,null);
+// Exactly five sessions: no post-allocation high or sale, price-based mark available.
+const five={prices:{'016360':rows.slice(0,25)},dividends:[{code:'016360',exDivDate:rows[20][0]}]};
+const [f]=R.cyclesFor(five,'016360');assert(f.entry.complete);assert.equal(f.exit,null);assert.equal(f.high,null);assert.equal(f.highReturn,null);near(f.outcome,(105/expected-1)*100);
+// New ex date before fifth purchase: do not cross boundary, no completed strategy entry.
+const short={prices:{'016360':rows},dividends:[{code:'016360',exDivDate:rows[20][0]},{code:'016360',exDivDate:rows[23][0]}]};
+const [sh]=R.cyclesFor(short,'016360');assert.equal(sh.entry.count,3);assert.equal(sh.entry.complete,false);assert.equal(sh.outcome,null);assert.equal(R.summarize([sh]).entries,0);assert.equal(R.summarize([sh]).avgReturn,null);
+console.log('PASS',completed,'완결 사이클 /',buys,'5회 매수 완료 / 동일금액 평균단가 / D+5 매도 및 경계 검증');

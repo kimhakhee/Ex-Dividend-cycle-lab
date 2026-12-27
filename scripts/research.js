@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const STOCKS = [{code:'000810',name:'삼성화재'},{code:'016360',name:'삼성증권'},{code:'029780',name:'삼성카드'}];
-  const PRE = 20;
+  const PRE = 20, BUY_DAYS = 5;
   const tick = (price,date) => {
     const old = date < '2023-01-25';
     const bands = old ? [[1000,1],[5000,5],[10000,10],[50000,50],[100000,100],[500000,500]] : [[2000,1],[5000,5],[20000,10],[50000,50],[200000,100],[500000,500]];
@@ -29,16 +29,25 @@
       const base={code,date,nextDate,events,start,complete,valid:start!==undefined,arr,chartStart:start===undefined?null:Math.max(0,start-PRE),chartEnd,tradeEnd:end};
       if(start===undefined || end<start)return {...base,points:[],entry:null,low:null,exit:null,high:null,highestClose:null,highReturn:null,closeReturn:null,outcome:null};
       const points=arr.slice(base.chartStart,chartEnd+1).map((r,i)=>({day:base.chartStart+i-start,date:r[0],close:r[4],ret:pct(r[4],arr[start][4])}));
-      // D0 closing price is the single assumed entry. D0 intraday high occurred before entry.
-      const entry={date,i:start,price:arr[start][4]};
-      let low=entry.price, exit=null, high=null, highestClose=entry.price;
-      for(let i=start+1;i<=end;i++){
+      // Equal cash allocation at D0 through D+4 closes; theoretical fractional shares.
+      // Cost per share = total cash invested / shares acquired (harmonic mean).
+      const buyRows=arr.slice(start,Math.min(end+1,start+BUY_DAYS));
+      const count=buyRows.length;
+      const prices=buyRows.map(r=>r[4]);
+      const ok=count>0&&prices.every(p=>Number.isFinite(p)&&p>0);
+      const entry=ok?{date,i:start,endDate:buyRows[count-1][0],endIndex:start+count-1,count,complete:count===BUY_DAYS,price:count/prices.reduce((sum,p)=>sum+1/p,0),buys:buyRows.map(r=>({date:r[0],price:r[4],allocation:1/BUY_DAYS}))}:null;
+      let low=arr[start][4];
+      for(let i=start+1;i<=end;i++)low=Math.min(low,arr[i][4]);
+      // Do not sell or report strategy returns before all five purchases are complete.
+      if(!entry?.complete)return {...base,points,low,entry,exit:null,high:null,highestClose:null,highReturn:null,closeReturn:null,outcome:null};
+      let exit=null, high=null, highestClose=arr[entry.endIndex][4];
+      // D+4 closing purchase completes allocation; D+5 is the first eligible sale day.
+      for(let i=entry.endIndex+1;i<=end;i++){
         const r=arr[i];
         high=high===null?r[2]:Math.max(high,r[2]);
         highestClose=Math.max(highestClose,r[4]);
         const sell=ceilTick(entry.price*1.3,r[0]);
         if(!exit && r[2]>=sell)exit={date:r[0],price:Math.max(r[1],sell)};
-        low=Math.min(low,r[4]);
       }
       const outcome=pct(exit?exit.price:arr[end][4],entry.price);
       return {...base,points,low,entry,exit,high,highestClose,highReturn:high===null?null:pct(high,entry.price),closeReturn:pct(highestClose,entry.price),outcome};
@@ -46,10 +55,10 @@
   }
   const mean = xs=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null;
   function summarize(cycles){
-    const done=cycles.filter(c=>c.complete&&c.valid), entries=done.filter(c=>c.entry), hits=entries.filter(c=>c.exit);
-    return {completed:done.length,entries:entries.length,hits:hits.length,hitRate:entries.length?hits.length/entries.length*100:null,avgReturn:mean(entries.map(c=>c.outcome)),avgHigh:mean(entries.map(c=>c.highReturn)),avgClose:mean(entries.map(c=>c.closeReturn))};
+    const done=cycles.filter(c=>c.complete&&c.valid), entries=done.filter(c=>c.entry?.complete), hits=entries.filter(c=>c.exit);
+    return {completed:done.length,entries:entries.length,hits:hits.length,hitRate:entries.length?hits.length/entries.length*100:null,avgReturn:mean(entries.map(c=>c.outcome)),avgHigh:mean(entries.map(c=>c.highReturn).filter(Number.isFinite)),avgClose:mean(entries.map(c=>c.closeReturn).filter(Number.isFinite))};
   }
-  const api={STOCKS,PRE,cyclesFor,summarize,ceilTick};
+  const api={STOCKS,PRE,BUY_DAYS,cyclesFor,summarize,ceilTick};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(root)root.CycleResearch=api;
 })(typeof window!=='undefined'?window:null);
