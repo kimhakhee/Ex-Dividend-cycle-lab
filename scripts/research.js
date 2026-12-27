@@ -1,125 +1,57 @@
-/* Computed from current daily prices and dividend dates; do not confuse with executed trades. */
-(function () {
+/* Pure research calculations. Chart windows may overlap; trade windows never do. */
+(function(root){
   'use strict';
-  function recomputeResearch(db) {
-  if (!db || !db.prices || !db.dividends) return;
-  const codes=["000810","016360","029780","024110"];
-  const median=xs=>{const s=xs.filter(Number.isFinite).sort((a,b)=>a-b);return s.length?(s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2):0};
-  const mean=xs=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:0;
-  const round=(x,n=2)=>Number(x.toFixed(n));
-  const cycles=[], names={};
-  for (const code of codes) {
+  const STOCKS = [{code:'016360',name:'삼성증권'},{code:'029780',name:'삼성카드'},{code:'000810',name:'삼성화재'}];
+  const PRE = 20;
+  const tick = (price,date) => {
+    const old = date < '2023-01-25';
+    const bands = old ? [[1000,1],[5000,5],[10000,10],[50000,50],[100000,100],[500000,500]] : [[2000,1],[5000,5],[20000,10],[50000,50],[200000,100],[500000,500]];
+    return bands.find(([limit])=>price<limit)?.[1] || 1000;
+  };
+  const ceilTick = (raw,date) => { const t = tick(raw,date); return Math.ceil((raw-1e-7)/t)*t; };
+  const pct = (value,base) => base>0 ? (value/base-1)*100 : null;
+  const findLastBefore = (arr,date) => { let end=-1; for(let i=0;i<arr.length && arr[i][0]<date;i++)end=i; return end; };
+  function cyclesFor(db,code){
     const arr=db.prices[code]||[];
-    if (!arr.length)continue;
-    const dateIndex=new Map(arr.map((r,i)=>[r[0],i]));
-    const dividends=db.dividends.filter(d=>d.code===code&&d.exDivDate).sort((a,b)=>a.exDivDate.localeCompare(b.exDivDate));
-    const exdates=[...new Set(dividends.map(d=>d.exDivDate))].sort();
-    names[code]=dividends[0]?.name||db.statusRows.find(s=>s.code===code)?.name||code;
-    for(let n=0;n<exdates.length;n++){
-      const start=dateIndex.get(exdates[n]), next=n+1<exdates.length?dateIndex.get(exdates[n+1]):undefined;
-      if(start===undefined)continue; // Do not silently substitute a different ex-dividend trading day.
-      const complete=next!==undefined&&next>start;
-      const end=complete?next-1:arr.length-1;
-      const first60=Math.min(end,start+59);
-      let low=Infinity,closeLow=Infinity;
-      const observations=[];
-      for(let i=start;i<=first60;i++){
-        low=Math.min(low,Number(arr[i][3]));
-        closeLow=Math.min(closeLow,Number(arr[i][4]));
-        observations.push({i,day:i-start+1,low,closeLow,close:Number(arr[i][4])});
-      }
-      cycles.push({code,start,end,arr,exDivDate:exdates[n],complete,has60:end-start+1>=60,observations});
+    const ids=new Map(arr.map((r,i)=>[r[0],i]));
+    const byDate=new Map();
+    for(const d of db.dividends.filter(d=>d.code===code&&d.exDivDate)){
+      if(!byDate.has(d.exDivDate))byDate.set(d.exDivDate,[]);
+      byDate.get(d.exDivDate).push(d);
     }
-  }
-  const signal=(cy,basis,pct)=>{
-    const k=basis==="일중 저가"?"low":"closeLow";
-    const p=cy.observations.find(v=>v.close>=v[k]*(1+pct/100));
-    return p||null;
-  };
-  const simulate=(cy,basis,pct)=>{
-    const s=signal(cy,basis,pct);
-    if(!s||s.i+1>cy.end)return {entry:false,ret:0,hit:false,signalDay:null,hold:0,drawdown:0,afterLow:false};
-    const idx=s.i+1, price=Number(cy.arr[idx][1]);
-    if(!(price>0))return {entry:false,ret:0,hit:false,signalDay:null,hold:0,drawdown:0,afterLow:false};
-    let exit=cy.end,hit=false;
-    for(let i=idx;i<=cy.end;i++){if(Number(cy.arr[i][2])>=price*1.3){hit=true;exit=i;break;}}
-    let lowest=Infinity;
-    for(let i=idx;i<=exit;i++)lowest=Math.min(lowest,Number(cy.arr[i][3]));
-    const ret=hit?30:(Number(cy.arr[cy.end][4])/price-1)*100;
-    // Intraday ordering on a target-hit day is unknown; drawdown is an observational bound.
-    return {entry:true,ret,hit,signalDay:s.day,hold:exit-idx+1,
-      drawdown:(lowest/price-1)*100,afterLow:lowest<s.low};
-  };
-  const bases=["일중 저가","최저 종가"];
-  const patterns=[];
-  for(const code of codes){
-    const group=cycles.filter(c=>c.code===code);
-    const ready=group.filter(c=>c.has60), done=group.filter(c=>c.complete);
-    const sigLow=ready.map(c=>signal(c,bases[0],3)?.day).filter(Number.isFinite);
-    const sigClose=ready.map(c=>signal(c,bases[1],3)?.day).filter(Number.isFinite);
-    const simL=done.map(c=>simulate(c,bases[0],3));
-    const simC=done.map(c=>simulate(c,bases[1],3));
-    const highHit=(c,s,basis,field)=>{
-      if(!s)return false;
-      const entry=s.i+1;
-      if(entry>c.end)return false;
-      const price=Number(c.arr[entry][1]);
-      const col=field==="high"?2:4;
-      return c.arr.slice(entry,c.end+1).some(r=>Number(r[col])>=price*1.3);
-    };
-    patterns.push({name:names[code]||code,cases60:ready.length,
-      medianIntradayDay:round(median(sigLow),1),medianCloseDay:round(median(sigClose),1),
-      completedCases:done.length,beforeLowCount:done.filter((c,i)=>simL[i].afterLow).length,
-      intraday30High:simL.filter(s=>s.hit).length,
-      intraday30Close:done.filter(c=>highHit(c,signal(c,bases[0],3),bases[0],"close")).length,
-      close30High:simC.filter(s=>s.hit).length
+    const dates=[...byDate.keys()].sort();
+    return dates.map((date,n)=>{
+      const start=ids.get(date), nextDate=dates[n+1]||null, next=ids.get(nextDate);
+      const events=byDate.get(date);
+      const complete=next!==undefined && start!==undefined && next>start;
+      const end=nextDate ? findLastBefore(arr,nextDate) : arr.length-1;
+      const chartEnd=complete?next:end;
+      const base={code,date,nextDate,events,start,complete,valid:start!==undefined,arr,chartStart:start===undefined?null:Math.max(0,start-PRE),chartEnd,tradeEnd:end};
+      if(start===undefined || end<start)return {...base,points:[],entry:null,low:null,trigger:null,exit:null,high:null,highestClose:null,highReturn:null,closeReturn:null,outcome:null};
+      const points=arr.slice(base.chartStart,chartEnd+1).map((r,i)=>({day:base.chartStart+i-start,date:r[0],close:r[4],ret:pct(r[4],arr[start][4])}));
+      let low=arr[start][4], entry=null, exit=null, high=null, highestClose=null;
+      // D0 close establishes first known low. Each subsequent session uses the previous close's cumulative minimum.
+      for(let i=start+1;i<=end;i++){
+        const r=arr[i], target=ceilTick(low*1.03,r[0]);
+        if(!entry && r[2]>=target)entry={date:r[0],i,price:Math.max(r[1],target),trigger:target};
+        if(entry){
+          high=Math.max(high??0,r[2]); highestClose=Math.max(highestClose??0,r[4]);
+          const sell=ceilTick(entry.price*1.3,r[0]);
+          if(!exit && r[2]>=sell)exit={date:r[0],price:Math.max(r[1],sell)};
+        }
+        low=Math.min(low,r[4]);
+      }
+      const trigger=ceilTick(low*1.03,arr[end][0]);
+      const outcome=entry ? pct(exit?exit.price:arr[end][4],entry.price) : null;
+      return {...base,points,low,trigger,entry,exit,high,highestClose,highReturn:entry?pct(high,entry.price):null,closeReturn:entry?pct(highestClose,entry.price):null,outcome};
     });
   }
-  patterns.push({
-    name:"합계",cases60:patterns.reduce((s,x)=>s+x.cases60,0),
-    medianIntradayDay:round(median(cycles.filter(c=>c.has60).map(c=>signal(c,bases[0],3)?.day).filter(Number.isFinite)),1),
-    medianCloseDay:round(median(cycles.filter(c=>c.has60).map(c=>signal(c,bases[1],3)?.day).filter(Number.isFinite)),1),
-    completedCases:patterns.reduce((s,x)=>s+x.completedCases,0),
-    beforeLowCount:patterns.reduce((s,x)=>s+x.beforeLowCount,0),
-    intraday30High:patterns.reduce((s,x)=>s+x.intraday30High,0),
-    intraday30Close:patterns.reduce((s,x)=>s+x.intraday30Close,0),
-    close30High:patterns.reduce((s,x)=>s+x.close30High,0)
-  });
-  const abcdSummary=[],abcdByStock=[];
-  const stats=(subset,basis,strategy,pct,withName)=>{
-    const entries=subset.map(c=>simulate(c,basis,pct)), active=entries.filter(e=>e.entry);
-    const hits=entries.filter(e=>e.hit).length;
-    const st={lowBasis:basis,strategy,reboundPct:pct,cycles:subset.length,entries:active.length,hit30:hits,
-      hitRate:subset.length?round(hits/subset.length*100,1):0,
-      positiveCount:entries.filter(e=>e.entry&&e.ret>0).length,
-      avgReturnAll:round(mean(entries.map(e=>e.ret))),
-      avgReturnEntered:round(mean(active.map(e=>e.ret))),
-      medianSignalDay:round(median(active.map(e=>e.signalDay)),1),
-      avgHoldDays:round(mean(active.map(e=>e.hold)),1),
-      avgDrawdown:round(mean(active.map(e=>e.drawdown))),
-      worstDrawdown:round(active.length?Math.min(...active.map(e=>e.drawdown)):0),
-      lossCount:active.filter(e=>e.ret<0).length,
-      newLowAfterSignal:active.filter(e=>e.afterLow).length,
-      minExitReturn:round(active.length?Math.min(...active.map(e=>e.ret)):0)
-    };
-    if(withName)st.name=withName;
-    return st;
-  };
-  for(const basis of bases){
-    for(const [strategy,pct] of [["A",3],["B",5],["C",7],["D",10]]){
-      const done=cycles.filter(c=>c.complete);
-      abcdSummary.push(stats(done,basis,strategy,pct));
-      for(const code of codes)abcdByStock.push(stats(done.filter(c=>c.code===code),basis,strategy,pct,names[code]||code));
-    }
+  const mean = xs=>xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null;
+  function summarize(cycles){
+    const done=cycles.filter(c=>c.complete&&c.valid), entries=done.filter(c=>c.entry), hits=entries.filter(c=>c.exit);
+    return {completed:done.length,entries:entries.length,hits:hits.length,hitRate:entries.length?hits.length/entries.length*100:null,avgReturn:mean(entries.map(c=>c.outcome)),avgHigh:mean(entries.map(c=>c.highReturn)),avgClose:mean(entries.map(c=>c.closeReturn))};
   }
-  const done=cycles.filter(c=>c.complete);
-  const years=done.map(c=>c.exDivDate.slice(0,4)).sort();
-  db.patternSummary=patterns;
-  db.abcdSummary=abcdSummary;
-  db.abcdByStock=abcdByStock;
-  db.meta.analysisRange=years.length?`${years[0]}~${years[years.length-1]}`:"미완결";
-  db.meta.completedCycles=done.length;
-  db.meta.analysisMethod="배당락 후 누적 저점 대비 종가 반등 +3·5·7·10%, 다음 거래일 시가 진입, +30% 고가 도달 가정 또는 다음 배당락 전일 종가 청산. 수수료·세금·배당 제외한 잠정 가정 분석이며 실제 체결 결과가 아닙니다.";
-}
-  if (window.DB_DATA) recomputeResearch(window.DB_DATA);
-})();
+  const api={STOCKS,PRE,cyclesFor,summarize,ceilTick};
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  if(root)root.CycleResearch=api;
+})(typeof window!=='undefined'?window:null);

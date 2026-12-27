@@ -18,9 +18,14 @@ def read_db(path):
     return json.loads(raw[pos + len(PREFIX):].strip().rstrip(";"))
 
 def validate(old, new):
-    old_prices = old.get("prices", {})
+    active = {"016360", "029780", "000810"}
+    old_prices = {k:v for k,v in old.get("prices", {}).items() if k in active}
     new_prices = new.get("prices", {})
     errors = []
+    if set(new_prices) != active or any(not new_prices.get(code) for code in active):
+        errors.append("Active research universe must contain exactly the three nonempty stock histories")
+    if any(d.get("code") not in active for d in new.get("dividends", [])):
+        errors.append("Dividend outside the active research universe")
     for code, past in old_prices.items():
         now = new_prices.get(code, [])
         old_dates = {row[0] for row in past}
@@ -37,8 +42,8 @@ def validate(old, new):
         # Stop an incomplete single-stock sync even when total rows still look fine.
         if past and not now:
             errors.append(f"{code}: all records missing")
-    old_divs = {(d["code"], d["exDivDate"], d.get("type","")) for d in old.get("dividends", []) if d.get("exDivDate")}
-    new_divs = {(d["code"], d["exDivDate"], d.get("type","")) for d in new.get("dividends", []) if d.get("exDivDate")}
+    old_divs = {(d["code"], d["exDivDate"], d.get("type","")) for d in old.get("dividends", []) if d.get("exDivDate") and d.get("code") in active}
+    new_divs = {(d["code"], d["exDivDate"], d.get("type","")) for d in new.get("dividends", []) if d.get("exDivDate") and d.get("code") in active}
     missing_divs = sorted(old_divs - new_divs)
     if missing_divs:
         errors.append(f"{len(missing_divs)} historical dividend records missing: {missing_divs[:3]}")
