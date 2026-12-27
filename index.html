@@ -151,6 +151,15 @@
           </button>
         </div>
 
+        <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <label for="historyRangeSelect" class="text-xs font-medium text-slate-500">연도별 비교</label>
+          <select id="historyRangeSelect" class="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-800" aria-label="배당락 기록 기간 선택">
+            <option value="0" selected>전체 기간</option>
+            <option value="5">최근 5년</option>
+            <option value="10">최근 10년</option>
+          </select>
+        </div>
+
         <!-- Fixed D-day Window -->
         <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
           <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border border-blue-600 bg-blue-50 text-blue-700 whitespace-nowrap tabular-nums">구간: D-10~+240</span>
@@ -314,6 +323,7 @@
   </div>
 
   <script src="./data.js"></script>
+  <script src="./scripts/research.js"></script>
   <script>
     // Loaded dynamically from ./data.js (auto-updated weekly by GitHub Actions)
     const DB_DATA = window.DB_DATA;
@@ -335,6 +345,7 @@
       viewMode: 'return', // 'return' | 'price'
       dMin: -10,
       dMax: 240,
+      periodYears: 0, // 0=all, 5=rolling five years, 10=rolling ten years
       lowBasis: '일중 저가',
       activeCycles: new Set(),
       mainChart: null,
@@ -354,6 +365,19 @@
         .filter(d => d.code === code && d.exDivDate)
         .sort((a, b) => a.exDivDate.localeCompare(b.exDivDate));
     }
+
+    function getVisibleDividends(code) {
+      const items = getStockDividends(code);
+      if (!state.periodYears) return items;
+      const latest = DB_DATA.meta.latestTradingDate;
+      if (!latest) return items;
+      const from = new Date(latest + 'T00:00:00Z');
+      from.setUTCFullYear(from.getUTCFullYear() - state.periodYears);
+      const start = from.toISOString().slice(0, 10);
+      return items.filter(d => d.exDivDate >= start);
+    }
+
+    const colorForCycle = (i) => `hsl(${Math.round((220 + i * 137.508) % 360)} 67% 44%)`;
 
     function getCycleKey(div) {
       return `${div.exDivDate}|${div.type}`;
@@ -426,7 +450,7 @@
 
     function initActiveCyclesForStock(code) {
       state.activeCycles.clear();
-      const divs = getStockDividends(code);
+      const divs = getVisibleDividends(code);
       divs.forEach(d => state.activeCycles.add(getCycleKey(d)));
     }
 
@@ -502,11 +526,11 @@
         ? '각 연도 배당락일(D-0) 종가를 0%로 정규화하여 거래일(D-day)별 회복·변동 흐름을 한눈에 비교합니다.'
         : '각 연도 배당락일(D-0)을 기준으로 정렬한 실제 종가(원) 추이입니다.';
 
-      const divs = getStockDividends(state.selectedCode);
+      const divs = getVisibleDividends(state.selectedCode);
       const container = document.getElementById('cycleChipsContainer');
       container.innerHTML = divs.map((div, i) => {
         const key = getCycleKey(div);
-        const color = YEAR_COLORS[i % YEAR_COLORS.length];
+        const color = colorForCycle(i);
         const isOn = state.activeCycles.has(key);
         return `
           <button type="button" data-cycle-key="${key}"
@@ -572,7 +596,7 @@
         state.mainChart = null;
       }
 
-      const divs = getStockDividends(state.selectedCode);
+      const divs = getVisibleDividends(state.selectedCode);
 
       // D-day cycle mode ('return' or 'price')
       const isReturn = state.viewMode === 'return';
@@ -587,7 +611,7 @@
         if (!state.activeCycles.has(key)) return;
         const series = buildCycleSeries(state.selectedCode, div.exDivDate, state.dMin, state.dMax);
         if (!series) return;
-        const color = YEAR_COLORS[idx % YEAR_COLORS.length];
+        const color = colorForCycle(idx);
         const data = [];
         const metaPoints = [];
         for (let d = state.dMin; d <= state.dMax; d++) {
@@ -673,18 +697,19 @@
       const lastDiv = divs[divs.length - 1];
       const pat = DB_DATA.patternSummary.find(p => p.name === (DB_DATA.statusRows.find(s => s.code === code)?.name));
 
-      // 52-week-ish (~238 days in 2026) high/low from real 2026 data
-      const rows2026 = pArr.filter(r => r[0].startsWith('2026'));
-      const high26 = rows2026.length ? Math.max(...rows2026.map(r => r[2])) : 0;
-      const low26 = rows2026.length ? Math.min(...rows2026.map(r => r[3])) : 0;
+      // The displayed year follows the latest price record, not a hard-coded calendar year.
+      const latestYear = (last ? last[0] : DB_DATA.meta.latestTradingDate).slice(0, 4);
+      const rowsYear = pArr.filter(r => r[0].startsWith(latestYear));
+      const highYear = rowsYear.length ? Math.max(...rowsYear.map(r => r[2])) : 0;
+      const lowYear = rowsYear.length ? Math.min(...rowsYear.map(r => r[3])) : 0;
 
       document.getElementById('selectedStockStats').innerHTML = `
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-          <div class="text-[11px] text-slate-500">2026년 고가 / 저가</div>
+          <div class="text-[11px] text-slate-500">${latestYear}년 고가 / 저가</div>
           <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
-            <span class="text-red-600">${fmtNum(high26)}</span> / <span class="text-blue-600">${fmtNum(low26)}</span>
+            <span class="text-red-600">${fmtNum(highYear)}</span> / <span class="text-blue-600">${fmtNum(lowYear)}</span>
           </div>
-          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">2026년 ${rows2026.length}거래일 기준</div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${latestYear}년 ${rowsYear.length}거래일 기준</div>
         </div>
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
           <div class="text-[11px] text-slate-500">최근 배당이력 (검증 완료)</div>
@@ -698,7 +723,7 @@
           <div class="text-xs sm:text-sm font-bold text-slate-900 mt-1 tabular-nums">
             ${pat ? `배당락 후 ${pat.medianIntradayDay}거래일` : '-'}
           </div>
-          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">2020~2025년 ${pat ? pat.cases60 : 0}건 잠정</div>
+          <div class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${DB_DATA.meta.analysisRange || "분석 중"} · ${pat ? pat.cases60 : 0}건 잠정</div>
         </div>
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
           <div class="text-[11px] text-slate-500">완결 사이클 +30% 도달</div>
@@ -866,7 +891,7 @@
             ${m.tabs.map(t => `<span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 text-slate-700 border border-slate-200">${t}</span>`).join('')}
           </div>
           <p class="text-[11px] text-slate-500 mt-1">
-            * <code class="px-1 bg-slate-100 rounded">사이클분석</code>, <code class="px-1 bg-slate-100 rounded">매매기록</code>, <code class="px-1 bg-slate-100 rounded">전략검증</code> 탭은 현재 헤더만 존재하는 빈 테이블입니다. <code class="px-1 bg-slate-100 rounded">과거패턴분석</code>·<code class="px-1 bg-slate-100 rounded">반등전략_ABCD</code>는 2020~2025 구간 잠정 검증치입니다.
+            * <code class="px-1 bg-slate-100 rounded">사이클분석</code>, <code class="px-1 bg-slate-100 rounded">매매기록</code>, <code class="px-1 bg-slate-100 rounded">전략검증</code> 탭은 현재 헤더만 존재하는 빈 테이블입니다. <code class="px-1 bg-slate-100 rounded">과거패턴분석</code>·<code class="px-1 bg-slate-100 rounded">반등전략_ABCD</code>는 ${m.analysisRange || "자료 확보 구간"}의 누적 주가와 배당락 기록으로 자동 재계산한 잠정 분석치입니다. 수수료·세금·배당 및 실제 체결 가능성은 반영되지 않습니다.
           </p>
         </div>
       `;
@@ -883,6 +908,12 @@
     }
 
     function bindEvents() {
+      document.getElementById('historyRangeSelect').addEventListener('change', (event) => {
+        state.periodYears = Number(event.target.value) || 0;
+        initActiveCyclesForStock(state.selectedCode);
+        renderChartControls();
+        renderMainChart();
+      });
       document.querySelectorAll('.view-mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           state.viewMode = btn.dataset.viewMode;
@@ -894,7 +925,7 @@
 
 
       document.getElementById('toggleAllCyclesBtn').addEventListener('click', () => {
-        const divs = getStockDividends(state.selectedCode);
+        const divs = getVisibleDividends(state.selectedCode);
         const allOn = divs.length > 0 && divs.every(d => state.activeCycles.has(getCycleKey(d)));
         if (allOn) {
           state.activeCycles.clear();
