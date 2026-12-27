@@ -1,0 +1,57 @@
+name: Validate long-term dividend dashboard
+
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'scripts/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Python source syntax
+        run: python3 -m py_compile scripts/sync_sheet.py scripts/validate_history.py
+      - name: Check JavaScript source syntax
+        run: node --check scripts/research.js
+      - name: Smoke-test preserved data and recomputed research
+        run: |
+          python3 scripts/validate_history.py data.js data.js
+          node <<'JS'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const ctx = {window:{}};
+          vm.runInNewContext(fs.readFileSync('data.js','utf8'),ctx);
+          const before = JSON.stringify(ctx.window.DB_DATA.prices);
+          vm.runInNewContext(fs.readFileSync('scripts/research.js','utf8'),ctx);
+          const db = ctx.window.DB_DATA;
+          if (JSON.stringify(db.prices) !== before) throw Error('Historical prices were mutated');
+          if (db.abcdSummary.length !== 8 || db.patternSummary.length !== 5) throw Error('Unexpected summary structure');
+          if (!(db.meta.completedCycles > 0)) throw Error('No completed cycles');
+          if (!(db.meta.analysisRange.includes('2020'))) throw Error('Unexpected analysis range');
+          console.log('PASS:',db.meta.completedCycles,'complete cycles',db.meta.analysisRange);
+          JS
+      - name: Check browser inline-script syntax
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html=Path('index.html').read_text()
+          chunks=re.findall(r'<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)</script>', html,flags=re.I)
+          if not chunks: raise SystemExit('No inline scripts found')
+          for index,code in enumerate(chunks):
+              Path(f'/tmp/dashboard-inline-{index}.js').write_text(code)
+          PY
+          for js in /tmp/dashboard-inline-*.js; do node --check "$js"; done
