@@ -2,8 +2,8 @@ name: Sync Google Sheet to data.js
 
 on:
   schedule:
-    # 매주 일요일 02:00 KST (토요일 17:00 UTC)
-    - cron: '0 17 * * 6'
+    # 매일 21:54 KST (12:54 UTC)
+    - cron: '54 12 * * *'
   workflow_dispatch:
 
 permissions:
