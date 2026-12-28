@@ -13,6 +13,7 @@ for(const s of R.STOCKS){
     if(c.complete){assert.equal(c.points.at(-1).date,c.nextDate);assert.equal(c.chartEnd,c.tradeEnd+1);completed++;}
     else if(c.nextDate){assert(c.points.at(-1).date<c.nextDate);}
     assert(c.entry);
+    assert.equal(c.cycleHighestClose,Math.max(...db.prices[s.code].slice(c.start,c.tradeEnd+1).map(r=>r[4])));
     const rows=db.prices[s.code].slice(c.start,Math.min(c.tradeEnd+1,c.start+5));
     assert.equal(c.entry.i,c.start);assert.equal(c.entry.date,c.date);assert.equal(c.entry.count,rows.length);
     assert.equal(c.entry.endDate,rows.at(-1)[0]);assert.equal(c.entry.complete,rows.length===5);
@@ -39,13 +40,19 @@ const [c]=R.cyclesFor(demo,'016360');
 const expected=5/(1/100+1/90+1/96+1/105+1/105);
 assert.equal(c.points[0].day,-20);assert.equal(c.points.at(-1).day,6);
 assert.equal(c.entry.date,rows[20][0]);assert.equal(c.entry.endDate,rows[24][0]);assert.equal(c.entry.count,5);assert.equal(c.entry.complete,true);near(c.entry.price,expected);
-assert.equal(c.high,110);assert.equal(c.highestClose,105);assert.equal(c.low,90);assert.equal(c.exit,null);near(c.outcome,(105/expected-1)*100);assert.equal(R.summarize([c]).hits,0);
+assert.equal(c.high,110);assert.equal(c.highestClose,105);assert.equal(c.cycleHighestClose,105);assert.equal(c.exit,null);near(c.outcome,(105/expected-1)*100);assert.equal(R.summarize([c]).hits,0);
+// Full-cycle closing peak includes the allocation window, not pre-D0 or the next ex-day.
+const peakRows=rows.map(r=>r.slice());
+peakRows[19][4]=500; peakRows[20][4]=160; peakRows[26][4]=600;
+const [peak]=R.cyclesFor({prices:{'016360':peakRows},dividends:demo.dividends},'016360');
+assert.equal(peak.cycleHighestClose,160);
+assert.equal(peak.highestClose,105);
 // Sell from D+5 only. The opening gap overrides the rounded target.
 rows[25]=[rows[25][0],135,140,130,137,0,0];
 const [hit]=R.cyclesFor(demo,'016360');assert.equal(hit.exit.date,rows[25][0]);assert.equal(hit.exit.price,135);assert.equal(hit.high,140);assert.equal(R.summarize([hit]).hits,1);
 // Up to four purchases: partial average shown, but no sell, high, or strategy outcome.
 const partial={prices:{'016360':rows.slice(0,24)},dividends:[{code:'016360',exDivDate:rows[20][0]}]};
-const [p]=R.cyclesFor(partial,'016360');assert.equal(p.entry.count,4);assert.equal(p.entry.complete,false);near(p.entry.price,4/(1/100+1/90+1/96+1/105));assert.equal(p.exit,null);assert.equal(p.high,null);assert.equal(p.outcome,null);
+const [p]=R.cyclesFor(partial,'016360');assert.equal(p.cycleHighestClose,105);assert.equal(p.entry.count,4);assert.equal(p.entry.complete,false);near(p.entry.price,4/(1/100+1/90+1/96+1/105));assert.equal(p.exit,null);assert.equal(p.high,null);assert.equal(p.outcome,null);
 // Exactly five sessions: no post-allocation high or sale, price-based mark available.
 const five={prices:{'016360':rows.slice(0,25)},dividends:[{code:'016360',exDivDate:rows[20][0]}]};
 const [f]=R.cyclesFor(five,'016360');assert(f.entry.complete);assert.equal(f.exit,null);assert.equal(f.high,null);assert.equal(f.highReturn,null);near(f.outcome,(105/expected-1)*100);
