@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 SHEET_ID = "17n6Je1q_XR_PfhKAs_CaawG0Rwmvt3UfMpACo__bOY0"
 SHEET_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
-SOURCE_NAME = "금융위원회 주식시세 V2 API (공공데이터포털)"
+SOURCE_NAME = "금융위원회 · KRX 전종목시세(FinanceData/marcap) · 잠정 시세"
 SOURCE_URL = "https://www.data.go.kr/data/15094808/openapi.do"
 
 STOCK_ORDER = ["000810", "138040", "039490"]
