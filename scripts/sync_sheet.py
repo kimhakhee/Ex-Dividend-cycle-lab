@@ -26,8 +26,8 @@ SHEET_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
 SOURCE_NAME = "금융위원회 주식시세 V2 API (공공데이터포털)"
 SOURCE_URL = "https://www.data.go.kr/data/15094808/openapi.do"
 
-STOCK_ORDER = ["016360", "029780", "000810"]
-CODE_TO_NAME = {"016360": "삼성증권", "029780": "삼성카드", "000810": "삼성화재"}
+STOCK_ORDER = ["000810", "138040", "039490"]
+CODE_TO_NAME = {"138040": "메리츠금융지주", "039490": "키움증권", "000810": "삼성화재"}
 CODE_TO_ORDER = {code: i for i, code in enumerate(STOCK_ORDER)}
 TABS = ["일별주가", "배당이력"]
 
@@ -217,7 +217,7 @@ def make_db(prices, dividends, checked_at):
     prices = {code: prices.get(code, []) for code in STOCK_ORDER}
     dividends = [d for d in dividends if d["code"] in CODE_TO_NAME]
     for code in STOCK_ORDER:
-        if not prices[code] or not any(d["code"] == code for d in dividends):
+        if not prices[code] or (code == "000810" and not any(d["code"] == code for d in dividends)):
             raise RuntimeError(f"Missing core data for {code}; sync blocked")
     earliest = min(rows[0][0] for rows in prices.values())
     latest = max(rows[-1][0] for rows in prices.values())

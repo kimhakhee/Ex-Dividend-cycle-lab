@@ -18,7 +18,7 @@ def read_db(path):
     return json.loads(raw[pos + len(PREFIX):].strip().rstrip(";"))
 
 def validate(old, new):
-    active = {"016360", "029780", "000810"}
+    active = {"138040", "039490", "000810"}
     old_prices = {k:v for k,v in old.get("prices", {}).items() if k in active}
     new_prices = new.get("prices", {})
     errors = []

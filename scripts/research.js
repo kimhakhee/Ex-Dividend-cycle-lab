@@ -1,7 +1,7 @@
 /* Pure research calculations. Chart windows may overlap; trade windows never do. */
 (function(root){
   'use strict';
-  const STOCKS = [{code:'000810',name:'삼성화재'},{code:'016360',name:'삼성증권'},{code:'029780',name:'삼성카드'}];
+  const STOCKS = [{code:'000810',name:'삼성화재'},{code:'138040',name:'메리츠금융지주'},{code:'039490',name:'키움증권'}];
   const PRE = 20, BUY_DAYS = 5;
   const tick = (price,date) => {
     const old = date < '2023-01-25';
