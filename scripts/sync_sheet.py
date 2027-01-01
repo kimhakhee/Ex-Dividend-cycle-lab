@@ -183,10 +183,24 @@ def parse_dividends(rows: List[List[str]]) -> List[Dict[str, Any]]:
             continue
         ex_div = parse_date(row_get(row, 4))
         if not ex_div:
+            print(
+                f"[WARN] Skipped dividend row for {code} ({row_get(row, 1) or CODE_TO_NAME.get(code, '')}): "
+                f"missing ex-dividend date (recordDate={row_get(row, 3)!r}, type={row_get(row, 2)!r})",
+                file=sys.stderr,
+            )
             continue
 
         raw_status = row_get(row, 8)
         confirm_status = raw_status or "미확인"
+
+        raw_dps = row_get(row, 5)
+        parsed_dps = parse_float(raw_dps)
+        if parsed_dps is None:
+            print(
+                f"[WARN] Dividend row for {code} ({ex_div}) has blank/unparseable dps {raw_dps!r}; "
+                "defaulting to 0.0",
+                file=sys.stderr,
+            )
 
         items.append({
             "code": code,
@@ -194,7 +208,7 @@ def parse_dividends(rows: List[List[str]]) -> List[Dict[str, Any]]:
             "type": row_get(row, 2) or "결산배당",
             "recordDate": parse_date(row_get(row, 3)),
             "exDivDate": ex_div,
-            "dps": parse_float(row_get(row, 5)) or 0.0,
+            "dps": 0.0 if parsed_dps is None else parsed_dps,
             "announceDate": parse_date(row_get(row, 6)),
             "payDate": parse_date(row_get(row, 7)),
             "confirmStatus": confirm_status,

@@ -4,11 +4,51 @@
 This reads, but never modifies, the old and newly generated data.js. The previous
 version remains in Git history even after a successful update.
 """
+import datetime as dt
 import json
 import sys
 from pathlib import Path
 
 PREFIX = "window.DB_DATA = "
+STALE_DIVIDEND_DAYS = 420
+STOCK_NAMES = {"000810": "삼성화재", "138040": "메리츠금융지주", "039490": "키움증권"}
+
+def warn_stale_dividends(new):
+    """Non-fatal warnings: flag active stocks whose latest ex-dividend date is old.
+
+    A large gap can mean a dividend row is missing from the Sheet, or that the
+    company skipped/changed its dividend. Never block the sync for this.
+    """
+    prices = new.get("prices", {})
+    latest_rows = [rows[-1][0] for rows in prices.values() if rows]
+    if not latest_rows:
+        return
+    try:
+        latest_price_date = dt.date.fromisoformat(max(latest_rows))
+    except ValueError:
+        return
+    for code in sorted(STOCK_NAMES):
+        name = STOCK_NAMES[code]
+        ex_dates = []
+        for d in new.get("dividends", []):
+            if d.get("code") != code or not d.get("exDivDate"):
+                continue
+            try:
+                ex_dates.append(dt.date.fromisoformat(d["exDivDate"]))
+            except ValueError:
+                continue
+        if not ex_dates:
+            print(f"[WARN] {code} {name}: no ex-dividend date recorded; latest price date is {latest_price_date} (non-fatal)", file=sys.stderr)
+            continue
+        latest_ex = max(ex_dates)
+        gap = (latest_price_date - latest_ex).days
+        if gap > STALE_DIVIDEND_DAYS:
+            print(
+                f"[WARN] {code} {name}: latest ex-dividend date {latest_ex} is {gap} days before "
+                f"latest price date {latest_price_date} (>{STALE_DIVIDEND_DAYS} days). Check whether a "
+                "dividend row is missing in the Sheet or the company skipped/changed its dividend (non-fatal).",
+                file=sys.stderr,
+            )
 
 def read_db(path):
     raw = Path(path).read_text(encoding="utf-8")
@@ -49,6 +89,7 @@ def validate(old, new):
         errors.append(f"{len(missing_divs)} historical dividend records missing: {missing_divs[:3]}")
     if len(new_divs) != sum(1 for d in new.get("dividends", []) if d.get("exDivDate")):
         errors.append("duplicate dividend event keys in new data")
+    warn_stale_dividends(new)
     if errors:
         raise ValueError("SYNC BLOCKED to protect history:\n" + "\n".join(errors))
     return sum(map(len, old_prices.values())), sum(map(len, new_prices.values()))
