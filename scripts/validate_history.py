@@ -42,6 +42,14 @@ def warn_stale_dividends(new):
             continue
         latest_ex = max(ex_dates)
         gap = (latest_price_date - latest_ex).days
+        # One skipped annual payout. Keep the usual 420-day check after
+        # the skipped cycle, and never excuse a missing historical date.
+        # https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260209801228
+        if (code == "138040" and latest_ex == dt.date(2025, 2, 27)
+                and STALE_DIVIDEND_DAYS < gap <= STALE_DIVIDEND_DAYS + 365):
+            print(f"[INFO] {code} {name}: 2025사업연도 결산배당 미실시 "
+                  f"(2026-02-09 공시). 마지막 배당락일 {latest_ex}, {gap}일 경과.")
+            continue
         if gap > STALE_DIVIDEND_DAYS:
             print(
                 f"[WARN] {code} {name}: latest ex-dividend date {latest_ex} is {gap} days before "
