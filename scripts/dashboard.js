@@ -13,7 +13,11 @@ const narrow=()=>typeof window.matchMedia==='function'&&window.matchMedia('(max-
 const palette=i=>`hsl(${(218+i*137.508)%360} 66% 42%)`;
 const latest=()=>db.prices[state.code]?.at(-1)?.[0]||db.meta.latestTradingDate;
 function cutoff(years){if(!years)return '';const d=new Date(latest()+'T00:00:00Z');d.setUTCFullYear(d.getUTCFullYear()-years);return d.toISOString().slice(0,10);}
-const visible=()=>all.get(state.code).filter(c=>c.date>=cutoff(state.range));
+function since(rows, years, dateOf){
+ const start=cutoff(years);
+ return rows.filter(row=>dateOf(row)>=start);
+}
+const visible=()=>since(all.get(state.code),state.range,c=>c.date);
 const plotted=()=>visible().filter(c=>c.valid&&c.points.length);
 function reset(){state.enabled=new Set(plotted().map(c=>c.date));}
 function metric(label,value,css=''){return `<div class="metric"><div class="muted">${label}</div><b class="${css}">${value}</b></div>`;}
@@ -35,7 +39,7 @@ function drawCycles(){
  const max=Math.max(0,...selected.map(({c})=>c.points.at(-1).day));
  state.cycleChart=new Chart($('cycleChart'),{type:'line',plugins:[markers],data:{datasets:selected.map(({c,i})=>({label:c.date,data:c.points.map(p=>({x:p.day,y:yRet?p.ret:p.close,date:p.date,close:p.close})),borderColor:palette(i),backgroundColor:palette(i),pointRadius:0,pointHoverRadius:4,borderWidth:1.8,tension:0,spanGaps:false}))},options:{animation:false,responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',axis:'x',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>dayLabel(items[0].parsed.x),label:item=>`${item.dataset.label}: ${yRet?signed(item.parsed.y):money(item.parsed.y)} · ${item.raw.date}`}}},scales:{x:{type:'linear',min:-20,max,grid:{display:false},ticks:{maxTicksLimit:narrow()?6:10,callback:dayLabel,maxRotation:0}},y:{ticks:{callback:v=>yRet?`${v}%`:money(v)},grid:{color:'#e8eef5'}}}}});
 }
-function drawLong(){if(!window.Chart){unavailable('longChart');return;}if(state.longChart)state.longChart.destroy();const rows=db.prices[state.code].filter(r=>r[0]>=cutoff(state.longRange));
+function drawLong(){if(!window.Chart){unavailable('longChart');return;}if(state.longChart)state.longChart.destroy();const rows=since(db.prices[state.code],state.longRange,r=>r[0]);
  $('longInfo').textContent=rows.length?`${rows[0][0]} ~ ${rows.at(-1)[0]} · ${fmt(rows.length)}거래일 · 일별 종가`:'자료 없음';
  state.longChart=new Chart($('longChart'),{type:'line',data:{labels:rows.map(r=>r[0]),datasets:[{data:rows.map(r=>r[4]),borderColor:'#1e40af',borderWidth:1.5,pointRadius:rows.length===1?3:0,pointHoverRadius:3,tension:0}]},options:{animation:false,responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>money(i.parsed.y)}}},scales:{x:{ticks:{maxTicksLimit:narrow()?5:7,maxRotation:0},grid:{display:false}},y:{ticks:{callback:money},grid:{color:'#e8eef5'}}}}});
 }
